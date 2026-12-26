@@ -20,7 +20,31 @@ await runtime.close();
 ```
 
 Hosts bundle src/site-worker.mjs and src/site-loader.mjs into the same output
-folder. Supported sites currently use app 0.3.0 through 0.3.3 and vanilla protocol v1 (the default official game version only). Historical-version rooms fail explicitly before loading their data.
+folder. Supported sites use app 0.3.0 through 0.3.3, 0.4.1 or 0.4.2 with vanilla
+protocol v1 and the default official game version. Historical versions and gameplay
+plugin rooms are unsupported.
+
+## Player decisions on 0.4.2
+
+Use the current view's `available` list. The server validates targets and costs.
+
+- During briefing, `bondGroup` takes a zero-based `idx`. Use `confirm` to send
+  `g.infoReady`. Both default to the snapshot's `setupRevision`. An outstanding
+  vote instead takes `rerollVote` with `voteId` and `agree`.
+- During the commander draft, `band` takes a `bandId`. Multiplayer can also
+  offer `bandSkip` while another player remains. For `CUSTOM_CHECK`, send
+  `diyBring` with an array of slot IDs in `slots`, possibly empty.
+- In prep, `command` takes the displayed `effectId` and one exact `target` from
+  `targets`. For `commandChoice`, use `commandDraft.id` as `choiceId` and a
+  zero-based `idx`. Personal `choice` defaults to the displayed choice ID.
+  A pending promotion or special recruit uses `reward` with `idx`.
+- `move` supports board coordinates and indexed hand or temp destinations.
+  `unequip` takes `itemUid` and requires the room's explicit allow rule.
+  Vanilla rooms lock equipment. This client does not load rule plugins or
+  plugin offers. The schema alone does not grant access to those features.
+- `ready` commits to battle and waits for settlement. A change of personal
+  choice, command draft or vote ends a batch so another prompt cannot consume
+  steps intended for the previous one.
 
 ## Validate
 

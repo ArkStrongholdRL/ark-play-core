@@ -7,7 +7,8 @@ import {canAct,projectNative} from './native-view.mjs';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const PUBLIC_KEYS=['phase','round','lastRound','modeId','difficulty','stageId','setupRevision','factions','disabledBonds',
-  'bannedChess','bossId','bossRound','hiddenRound','bossPairs','spRound','combatMode','paused','players','draft','sp'];
+  'bannedChess','bossId','bossRound','hiddenRound','bossPairs','spRound','combatMode','paused','players','draft','sp',
+  'bondChoice','rerollVote','diyCheck'];
 export class GameClient {
   constructor(config={}) {
     this.config=resolveConfig(config);config=this.config;
@@ -156,7 +157,7 @@ export class GameClient {
       // A ready acknowledgement may precede its state push. Never return the
       // old prep snapshot as if it were a new opportunity to buy or ready.
       const oldPrep=readyRound!==undefined&&this.pub?.round===readyRound&&
-        this.pub?.phase==='PREP'&&!this.own?.personalChoice;
+        this.pub?.phase==='PREP'&&!this.own?.personalChoice&&!this.own?.commandDraft;
       // A lobby, another player's turn, a paused site and combat are all waits,
       // not model decisions. Keep this one call pending until a WS push matters.
       if((!waitForStart&&!this.room&&!this.pub)||(!oldPrep&&canAct(this.pub,this.own,this.myId,this.result)))return;
@@ -167,9 +168,9 @@ export class GameClient {
   normalize(action) {
     const {type,...args}=action;
     const message={t:type==='confirm'?'g.infoReady':'g.'+type,...args};
-    if(type==='confirm')message.setupRevision=this.pub.setupRevision;
+    if(type==='confirm'||type==='bondGroup')message.setupRevision??=this.pub.setupRevision;
     if(type==='ready')message.ready??=true;
-    if(type==='choice'&&this.own.personalChoice)message.choiceId=this.own.personalChoice.id;
+    if(type==='choice'&&this.own.personalChoice)message.choiceId??=this.own.personalChoice.id;
     return message;
   }
   async call(payload,signal) {
@@ -229,17 +230,18 @@ export class GameClient {
       await this.quiet();
       if(payload.revision!==this.revision)return {...await this.view(),error:'STALE_CLIENT_SNAPSHOT',executed:[]};
       if(!Array.isArray(payload.steps)||payload.steps.length<1||payload.steps.length>8)throw new Error('Expected1..8 explicit steps');
-      for(const step of payload.steps) {
-        const invalid=await this.site.request('validate',{message:this.normalize(step.action)});
+      const messages=payload.steps.map(step=>this.normalize(step.action));
+      for(const message of messages) {
+        const invalid=await this.site.request('validate',{message});
         if(invalid)throw new Error('Unsupported native intent; batch not sent: '+invalid);
       }
       if(payload.revision!==this.revision)return {...await this.view(),error:'STALE_CLIENT_SNAPSHOT',executed:[]};
       const executed=[];let readyRound;
-      for(const step of payload.steps) {
+      for(const [i,step] of payload.steps.entries()) {
         signal?.throwIfAborted();
         if(!canAct(this.pub,this.own,this.myId,this.result))break;
-        const phase=this.pub.phase,round=this.pub.round,message=this.normalize(step.action);
-        const invalid=await this.site.request('validate',{message});if(invalid)throw new Error('Unsupported native intent: '+invalid);
+        const phase=this.pub.phase,round=this.pub.round,message=messages[i];
+        const choice=this.own.personalChoice?.id,draft=this.own.commandDraft?.id,vote=this.pub.rerollVote?.id;
         try {
           await this.request(message);executed.push({action:step.action,reason:step.reason,accepted:true});
           if(step.action.type==='ready')readyRound=round;
@@ -248,7 +250,9 @@ export class GameClient {
           executed.push({action:step.action,reason:step.reason,accepted:false,result:{error:e.code,detail:e.detail}});break;
         }
         await this.quiet();
-        if(readyRound!==undefined||this.pub.phase!==phase||this.pub.round!==round||this.result||!canAct(this.pub,this.own,this.myId,this.result))break;
+        if(readyRound!==undefined||this.pub.phase!==phase||this.pub.round!==round||this.result||
+          choice!==this.own?.personalChoice?.id||draft!==this.own?.commandDraft?.id||vote!==this.pub.rerollVote?.id||
+          !canAct(this.pub,this.own,this.myId,this.result))break;
       }
       await this.settle(signal,readyRound);
       return {...await this.view(),executed,...(!executed.length?{notice:'当前没有可提交的玩家决策；本批未执行，请依据新局面重新选择。'}:{})};

@@ -23,6 +23,9 @@ export function render(reply, previous=null, force=false) {
     temp:['暂存',v.temp.map(one).join('；')],
     shop:['商店',v.shop.map((p,i)=>p?`${i}:${p.name} ${p.price}钱${p.sold?'[售出]':''}${p.frozen?'[冻]':''}`:`${i}:空`).join('；')],
     reward:['奖励',v.reward ? short(v.reward) : '无'],
+    command:['指挥',v.command ? short(v.command) : '无'],
+    commandDraft:['指挥选择',v.commandDraft ? short(v.commandDraft) : '无'],
+    diy:['自编',v.diy ? short(v.diy) : '无'],
     choices:['选择',v.choices ? short(v.choices) : '无'],
     draft:['策略',v.draft ? v.draft.map(x=>`${x.id}:${x.name}`).join('；') : '无'],
     map:['落点',`${v.map.field} `+['melee','ranged'].map(k=>`${k}:`+v.map.cells.filter(c=>c.kind===k).map(c=>`${c.row},${c.col}`).join(' ')).join('；')],
@@ -33,7 +36,7 @@ export function render(reply, previous=null, force=false) {
   };
   for (const [key,[title,value]] of Object.entries(sections)) {
     if (!full && JSON.stringify(v[key])===JSON.stringify(previous[key])) continue;
-    if (full && ['reward','choices','draft'].includes(key) && value==='无') continue;
+    if (full && value==='无') continue;
     if (!value) continue;
     lines.push(`${title}: ${value}`);
   }
