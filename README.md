@@ -21,11 +21,25 @@ await runtime.close();
 
 Hosts bundle src/site-worker.mjs and src/site-loader.mjs into the same output
 folder. Supported sites use app 0.3.0 through 0.3.3, 0.4.1 or 0.4.2 with vanilla
-protocol v1. This client plays **第二期下半 (V2.2, `act2autochess`)** only.
-On multi-season servers, solo creation explicitly selects V2.2 even when the
-lobby defaults to V3. Older sites receive an unversioned create request.
-For multiplayer, choose a vanilla V2.2 room. V1, V2.1, V3 (including its
-season-specific decisions) and gameplay plugin rooms are unsupported.
+protocol v1. Gameplay plugins remain unsupported.
+
+## Official seasons
+
+`ark_start` follows the server default for solo play. To select a season, pass
+`roomCode: ''` and a `version` from the table. Multiplayer always follows the
+joined room, even when the server default differs. The first line of each
+view identifies the active season.
+
+| Season | First half | Second half |
+| --- | --- | --- |
+| 1 | `act1autochess@V1_1` | `act1autochess` |
+| 2 | `act2autochess@V2_1` | `act2autochess` |
+| 3 | `act3autochess@V3_1` | `act3autochess@V3_1_1` |
+
+The client checks the room against the advertised catalogue, verifies the
+season's data and official bounds, and initializes its battle worker before
+sending `room.contentReady`. V2.2 uses the original unversioned manifest.
+Servers without a season catalogue retain the legacy creation flow.
 
 ## Player decisions on 0.4.2
 

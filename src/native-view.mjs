@@ -39,7 +39,7 @@ export function projectNative({pub,own,myId,result,revision,room,runtime,map}) {
   }
   const picked=Object.values(pub.draft?.picks||{});
   return {runId:room.code,view:{schema:VIEW,protocol:runtime.ready.protocol,application:runtime.ready.app,
-    content:runtime.index.cs,revision,revisionScope:'client-snapshot',phase:pub.phase,round:pub.round,
+    version:room.version||'act2autochess',content:runtime.index.cs,revision,revisionScope:'client-snapshot',phase:pub.phase,round:pub.round,
     terminal:!!result,paused:!!pub.paused,canAct:canAct(pub,own,myId,result),
     me:{hp:own.lp,alive:own.alive,funds:own.funds,level:own.shop.level,upgradePrice:own.shop.upgradePrice,
       refreshPrice:own.shop.refreshPrice,freeRefreshes:own.shop.freeRefreshes,cap:own.deployCap,deployed:own.deployCount,

@@ -41,9 +41,11 @@ export function createTools(config={}) {
     return {text};
   };
   const tools=[
-    {name:'ark_start',description:'仅支持第二期下半（V2.2）原版房间。开单人局，或按 roomCode 加入已有房间并准备。等待房主开始、队友及自己的决策时机时，本次调用保持挂起，由 WS 事件唤醒后返回；不要轮询或重复开局。房间号留空开单人局；加入时难度由房间决定。',
-      schema:z.object({difficulty:z.enum(['ABYSS','NORMAL','HARD','FUNNY']).default('ABYSS'),roomCode:z.string().trim().toUpperCase().regex(/^(?:[A-Z0-9]{4})?$/).optional().describe('四位房间号；省略使用客户端配置，空字符串开单人局')}),
-      execute:async(args,signal)=>show(await client.call({op:'start',difficulty:args.difficulty,roomCode:args.roomCode??client.config.roomCode},signal),true)},
+    {name:'ark_start',description:'单人跟随站点默认赛季，联机跟随房间赛季。开单人局，或按 roomCode 加入已有房间并准备。等待房主开始、队友及自己的决策时机时，本次调用保持挂起，由 WS 事件唤醒后返回；不要轮询或重复开局。房间号留空开单人局；加入时难度由房间决定。',
+      schema:z.object({
+        version:z.enum(['act1autochess@V1_1','act1autochess','act2autochess@V2_1','act2autochess','act3autochess@V3_1','act3autochess@V3_1_1']).optional().describe('单人赛季，省略跟随站点默认。联机使用房间赛季。'),
+        difficulty:z.enum(['ABYSS','NORMAL','HARD','FUNNY']).default('ABYSS'),roomCode:z.string().trim().toUpperCase().regex(/^(?:[A-Z0-9]{4})?$/).optional().describe('四位房间号；省略使用客户端配置，空字符串开单人局')}),
+      execute:async(args,signal)=>show(await client.call({op:'start',version:args.version,difficulty:args.difficulty,roomCode:args.roomCode??client.config.roomCode},signal),true)},
     {name:'ark_view',description:'恢复完整紧凑局面。联机等待、别人回合、战斗或暂停期间，本次调用保持挂起，监听 WS 直到自己的下一决策、终局或错误；无需反复调用。用于上下文丢失、断线重连或动作结果不确定。',
       schema:z.object({}),readOnly:true,execute:async(_,signal)=>show(await client.call({op:'view'},signal),true)},
     {name:'ark_act',description:'按当前本地快照revision执行1至8步明确动作。拒绝或阶段/回合改变即停止本批；需要等队友、别人回合、战斗结算或暂停恢复时，由 WS 事件驱动保持挂起，直到自己的下一决策、终局或错误才返回；不要轮询。ready 后自动处理战斗计算、上报与结算。',

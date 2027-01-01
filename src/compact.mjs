@@ -11,7 +11,7 @@ export function render(reply, previous=null, force=false) {
   const v=reply.view;
   if (!v) return JSON.stringify(reply);
   const full=force || !previous || previous.round!==v.round || previous.phase!==v.phase;
-  const lines=[`局${reply.runId} 本地快照rev=${v.revision} 第${v.round}轮 ${v.phase} `+
+  const lines=[`局${reply.runId} ${v.version} 本地快照rev=${v.revision} 第${v.round}轮 ${v.phase} `+
     `血${v.me.hp} 钱${v.me.funds} ${v.me.level}本(升${v.me.upgradePrice}) `+
     `场${v.me.deployed}/${v.me.cap} 手牌空${v.me.handEmpty.length} `+
     `刷新${v.me.refreshPrice}${v.me.freeRefreshes ? `(免${v.me.freeRefreshes}次)` : ''}`];

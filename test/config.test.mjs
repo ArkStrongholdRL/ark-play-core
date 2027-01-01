@@ -42,6 +42,7 @@ test('ark_start uses saved room default while empty per-call room selects solo',
   await writeFile(file,JSON.stringify({url:'https://file.example',roomCode:'ab12'}));
   runtime=createTools({configFile:file});const sent=[];
   runtime.client.connect=async()=>{};runtime.client.settle=async()=>{};
+  runtime.client.room={code:"AB12"};runtime.client.prepareContent=async()=>{};
   runtime.client.view=async()=>({status:'lobby'});runtime.client.request=async m=>sent.push(m);
   const start=runtime.tools.find(t=>t.name==='ark_start');
   await start.execute(start.schema.parse({}));assert.equal(sent[0].code,'AB12');

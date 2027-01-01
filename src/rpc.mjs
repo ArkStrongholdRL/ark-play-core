@@ -6,7 +6,7 @@ import {SiteRuntime} from './site.mjs';
 import {canAct,projectNative} from './native-view.mjs';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const SOLO_VERSION='act2autochess';
+const BASE_VERSION='act2autochess';
 const fightingPhase=phase=>['COMBAT','UNITE','FINAL_ASSAULT','HIDDEN_CORE','SETTLE'].includes(phase);
 const PUBLIC_KEYS=['phase','round','lastRound','modeId','difficulty','stageId','setupRevision','factions','disabledBonds',
   'bannedChess','bossId','bossRound','hiddenRound','bossPairs','spRound','combatMode','paused','players','draft','sp',
@@ -72,7 +72,7 @@ export class GameClient {
         job.resumed=!!this.resumingBattle;
         this.resumingBattle=false;
       }
-      if(this.site?.ready)this.site.send(job.op,{message:m,resumed:job.resumed});
+      if(this.site?.ready&&(!this.room?.content?.cs||this.site.index.cs===this.room.content.cs))this.site.send(job.op,{message:m,resumed:job.resumed});
       else {if(this.combatQueue.length>=16)this.combatQueue.shift();this.combatQueue.push(job);}
     }else if(m.t==='b.rehearsal') {
       // Ask the existing server fallback to handle bot rehearsals; do not choose layouts.
@@ -85,9 +85,9 @@ export class GameClient {
       else p.resolve(m);
     }
   }
-  async connect(loadRuntime=true) {
+  async connect() {
     if(!this.url)throw new Error('Configure the game site WSS /ws URL');
-    if(this.ws?.readyState===WebSocket.OPEN&&this.welcome&&(!loadRuntime||this.site?.ready))return;
+    if(this.ws?.readyState===WebSocket.OPEN&&this.welcome)return;
     if(this.connecting)return this.connecting;
     this.connecting=(async()=>{
       const ws=new WebSocket(this.url,{headers:this.headers,maxPayload:8*1024*1024,handshakeTimeout:10_000});
@@ -107,17 +107,40 @@ export class GameClient {
       if(!this.welcome)throw new Error(this.siteError||'No compatible welcome');
       await this.quiet();
       if(this.sessionLost)throw new Error('Site session expired; use ark_finish to acknowledge before starting a new game');
-      if(!loadRuntime)return;
-      const cs=this.room?.content?.cs||this.welcome.content?.vanilla;
-      if(!this.site||this.site.index?.cs!==cs) {
-        if(this.site)await this.site.close();this.siteError=null;
-        const site=new SiteRuntime(this.origin,this.headers,m=>this.report(m),e=>this.fail(e));this.site=site;
-        try{await site.load(cs,this.myId);}catch(e){await site.close();this.site=null;ws.close();this.ws=null;this.welcome=null;throw e;}
-        for(const q of this.combatQueue.splice(0))site.send(q.op,{message:q.message,resumed:q.resumed});
-        site.send('pause',{on:!!this.pub?.paused});
-      }
     })();
     try{await this.connecting;}finally{this.connecting=null;}
+  }
+  async prepareContent() {
+    const room=this.room,content=room?.content;
+    if(content?.vanilla===false||content?.plugins?.length)throw new Error('Gameplay plugin rooms are not supported');
+    const offered=this.welcome?.versions;
+    const selected=room?room.version:offered?.find(v=>v.default)?.id;
+    const version=selected===BASE_VERSION?undefined:selected;
+    const advertised=offered?.find(v=>v.id===(version||BASE_VERSION));
+    const cs=room?(content?.cs||this.welcome?.content?.vanilla):(advertised?.cs||this.welcome?.content?.vanilla);
+    if((version&&(!advertised||room&&!content?.cs))||(advertised&&advertised.cs!==cs)||(room&&content?.version!==version))
+      throw new Error('Room season does not match the site catalogue');
+    if(!this.site?.ready||this.site.index?.cs!==cs||this.site.index.version!==version) {
+      const old=this.site;this.site=null;
+      if(old){old.onFailure=()=>{};await old.close();}
+      this.siteError=null;
+      const site=new SiteRuntime(this.origin,this.headers,m=>this.report(m),e=>this.fail(e));
+      this.site=site;
+      try{await site.load(cs,this.myId,version);}
+      catch(e){await site.close();this.site=null;throw e;}
+      for(const q of this.combatQueue.splice(0))site.send(q.op,{message:q.message,resumed:q.resumed});
+      site.send('pause',{on:!!this.pub?.paused});
+    }
+    if(!room)return;
+    const checkRoom=()=>{
+      if(!this.room||this.room.code!==room.code||this.room.version!==room.version||this.room.content?.cs!==content?.cs)
+        throw new Error('Room changed while loading content; recover with ark_view');
+    };
+    checkRoom();
+    if(version&&!this.room.inMatch&&this.room.seats?.find(s=>s?.playerId===this.myId)?.content!=='ready'){
+      await this.request({t:'room.contentReady',cs});
+      checkRoom();
+    }
   }
   request(message) {
     const ws=this.ws,rid=++this.rid;
@@ -162,6 +185,13 @@ export class GameClient {
       if(this.roomClosed)throw new Error('Room closed: '+this.roomClosed+'; waiting stopped. Do not poll or automatically rejoin');
       if(this.siteError)throw new Error(this.siteError+'; recover with ark_view, do not repeat accepted actions');
       if(!this.ws||this.ws.readyState!==WebSocket.OPEN)throw new Error('Connection lost during settlement; recover with ark_view, do not repeat accepted actions');
+      // A host can change the lobby content while we are waiting to start.
+      if(this.room?.content?.cs&&this.site?.index?.cs!==this.room.content.cs){
+        await this.prepareContent();
+        if(waitForStart&&!this.room?.inMatch&&this.room?.mode==='coop'&&!this.room.seats?.find(s=>s?.playerId===this.myId)?.ready)
+          await this.request({t:'room.ready',ready:true});
+        continue;
+      }
       // A ready acknowledgement may precede its state push. Never return the
       // old prep snapshot as if it were a new opportunity to buy or ready.
       const oldPrep=readyRound!==undefined&&this.pub?.round===readyRound&&
@@ -199,14 +229,13 @@ export class GameClient {
         if(!throughRound)return {status:'unavailable',reason:'no_completed_round'};
         return await this.site.request('combat',{query:{scope:payload.scope,throughRound}});
       }
-      await this.connect(payload.op!=='finish');
+      await this.connect();
       if(this.uncertain&&!['view','finish'].includes(payload.op))throw new Error('Use ark_view to resync the uncertain action outcome');
       if(payload.op==='finish') {
         if(this.room)await this.request({t:'room.leave'});
         this.authorities.clear();await this.close();return {status:'left',storage:'managed-by-game-site'};
       }
-      if(this.room?.content?.vanilla===false)throw new Error('Gameplay plugin content sets are not supported by this client version');
-      if(this.room?.version)throw new Error('Only act2autochess (V2.2) rooms are supported');
+      if(payload.op!=='start')await this.prepareContent();
       if(payload.op==='view'){await this.settle(signal);const result=await this.view();this.uncertain=false;return result;}
       if(payload.op==='start') {
         if(this.room?.inMatch)throw new Error('A site game is already running; use ark_view or explicitly finish');
@@ -217,18 +246,20 @@ export class GameClient {
         if(code) {
           if(!/^[A-Z0-9]{4}$/.test(code))throw new Error('Expected a four-character room code');
           await this.request({t:'room.join',code});
-          if(this.room?.content?.vanilla===false)throw new Error('Gameplay plugin content sets are not supported by this client version');
-          if(this.room?.version)throw new Error('Only act2autochess (V2.2) rooms are supported');
-          await this.request({t:'room.ready',ready:true});
         } else {
-          // The unversioned vanilla manifest is V2.2, even if the lobby defaults to V3.
           const versions=this.welcome?.versions;
-          if(versions&&!versions.some(v=>v.id===SOLO_VERSION))throw new Error('This site does not offer act2autochess (V2.2)');
+          if(payload.version&&!(versions?versions.some(v=>v.id===payload.version):payload.version===BASE_VERSION))
+            throw new Error('Season unavailable on this site: '+payload.version);
           await this.request({t:'room.create',mode:'solo',difficulty:payload.difficulty||'ABYSS',
-            ...(versions?{version:SOLO_VERSION}:{})});
-          if(this.room?.version||this.room?.content?.vanilla===false)throw new Error('Expected a vanilla act2autochess (V2.2) room');
-          await this.request({t:'room.start'});
+            ...(payload.version&&versions?{version:payload.version}:{})});
         }
+        await this.quiet(signal);
+        if(!this.room||this.roomClosed)throw new Error('Room state unavailable after joining');
+        if(!code&&payload.version&&(this.room.version||BASE_VERSION)!==payload.version)
+          throw new Error('Site did not select the requested season');
+        await this.prepareContent();
+        signal?.throwIfAborted();
+        await this.request(code?{t:'room.ready',ready:true}:{t:'room.start'});
         await this.settle(signal,undefined,true);return await this.view();
       }
       if(payload.op==='lookup') {
