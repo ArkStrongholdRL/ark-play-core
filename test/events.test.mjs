@@ -123,3 +123,13 @@ test('cancellation and disconnection clean listeners; a stale event version cann
     await assert.rejects(pending.promise,/Connection lost/);assert.equal(f.client.stateWaiters.size,0);
   } finally {controller.abort();await f.close();await pending?.promise.catch(()=>{});}
 });
+
+test('resume flag follows only the restored battle, including while the worker loads',()=>{
+  const client=new GameClient({url:'ws://127.0.0.1:3100',configFile:'/tmp/nonexistent-ark-event-test-config'});
+  const resume=()=>client.receive({t:'welcome',version:1,resumed:true,playerId:'me',token:'session'});
+  const start=battleId=>client.receive({t:'b.start',battleId,elapsed:0.005,authoritative:true});
+  resume();client.receive({t:'m.public',phase:'COMBAT'});start('restored');start('next');
+  assert.deepEqual(client.combatQueue.map(job=>job.resumed),[true,false]);
+  resume();client.receive({t:'m.public',phase:'PREP'});start('fresh');
+  assert.equal(client.combatQueue.at(-1).resumed,false);
+});

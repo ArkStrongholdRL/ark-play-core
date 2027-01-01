@@ -6,6 +6,8 @@ import {SiteRuntime} from './site.mjs';
 import {canAct,projectNative} from './native-view.mjs';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const SOLO_VERSION='act2autochess';
+const fightingPhase=phase=>['COMBAT','UNITE','FINAL_ASSAULT','HIDDEN_CORE','SETTLE'].includes(phase);
 const PUBLIC_KEYS=['phase','round','lastRound','modeId','difficulty','stageId','setupRevision','factions','disabledBonds',
   'bannedChess','bossId','bossRound','hiddenRound','bossPairs','spRound','combatMode','paused','players','draft','sp',
   'bondChoice','rerollVote','diyCheck'];
@@ -52,10 +54,12 @@ export class GameClient {
     if(m.t==='welcome') {
       if(m.version!==1){this.siteError='Unsupported server protocol';this.ws.close();return;}
       if(this.sessionToken&&!m.resumed){this.sessionLost=true;this.pub=null;this.own=null;this.room=null;this.result=null;}
+      this.resumingBattle=!!m.resumed;
       this.sessionToken=m.token;this.myId=m.playerId;this.welcome=m;
     }else if(m.t==='room.state'){this.roomClosed=null;this.update('room',m);}
     else if(m.t==='room.closed'){this.roomClosed=String(m.reason||'closed').slice(0,80);this.update('room',null);}
     else if(m.t==='m.public') {
+      if(!fightingPhase(m.phase))this.resumingBattle=false;
       this.update('pub',Object.fromEntries(PUBLIC_KEYS.filter(k=>k in m).map(k=>[k,m[k]])));
       this.site?.send('pause',{on:!!m.paused});
     }else if(m.t==='m.private')this.update('own',m);
@@ -64,7 +68,11 @@ export class GameClient {
       if(m.t==='b.start'&&m.authoritative&&!m.done)this.authorities.add(m.battleId);
       if(m.t==='b.end')this.authorities.delete(m.battleId);
       const job={op:m.t.slice(2)==='start'?'start':m.t.slice(2)==='pool'?'pool':'end',message:m};
-      if(this.site?.ready)this.site.send(job.op,{message:m});
+      if(m.t==='b.start'&&!m.watch){
+        job.resumed=!!this.resumingBattle;
+        this.resumingBattle=false;
+      }
+      if(this.site?.ready)this.site.send(job.op,{message:m,resumed:job.resumed});
       else {if(this.combatQueue.length>=16)this.combatQueue.shift();this.combatQueue.push(job);}
     }else if(m.t==='b.rehearsal') {
       // Ask the existing server fallback to handle bot rehearsals; do not choose layouts.
@@ -105,7 +113,7 @@ export class GameClient {
         if(this.site)await this.site.close();this.siteError=null;
         const site=new SiteRuntime(this.origin,this.headers,m=>this.report(m),e=>this.fail(e));this.site=site;
         try{await site.load(cs,this.myId);}catch(e){await site.close();this.site=null;ws.close();this.ws=null;this.welcome=null;throw e;}
-        for(const q of this.combatQueue.splice(0))site.send(q.op,{message:q.message});
+        for(const q of this.combatQueue.splice(0))site.send(q.op,{message:q.message,resumed:q.resumed});
         site.send('pause',{on:!!this.pub?.paused});
       }
     })();
@@ -185,7 +193,7 @@ export class GameClient {
       if(payload.op==='combat') {
         if(this.sessionLost||!this.site?.ready||!this.pub)return {status:'unavailable',reason:'no_local_match_runtime'};
         if(this.siteError)return {status:'unavailable',reason:'local_runtime_failed'};
-        const fighting=['COMBAT','UNITE','FINAL_ASSAULT','HIDDEN_CORE','SETTLE'].includes(this.pub.phase);
+        const fighting=fightingPhase(this.pub.phase);
         if(!this.result&&(fighting||this.pub.paused))return {status:'pending',reason:'round_not_settled',doNotPoll:true};
         const throughRound=Math.max(0,(this.pub.round||0)-(this.result?0:1));
         if(!throughRound)return {status:'unavailable',reason:'no_completed_round'};
@@ -198,10 +206,11 @@ export class GameClient {
         this.authorities.clear();await this.close();return {status:'left',storage:'managed-by-game-site'};
       }
       if(this.room?.content?.vanilla===false)throw new Error('Gameplay plugin content sets are not supported by this client version');
-      if(this.room?.version)throw new Error('Historical-version rooms are not supported by this client; use the default version');
+      if(this.room?.version)throw new Error('Only act2autochess (V2.2) rooms are supported');
       if(payload.op==='view'){await this.settle(signal);const result=await this.view();this.uncertain=false;return result;}
       if(payload.op==='start') {
         if(this.room?.inMatch)throw new Error('A site game is already running; use ark_view or explicitly finish');
+        this.resumingBattle=false;
         this.site?.send('resetCombat');
         this.result=null;this.pub=null;this.own=null;this.roomClosed=null;this.combatQueue=[];this.authorities.clear();this.revision++;
         const code=String(payload.roomCode||'').trim().toUpperCase();
@@ -209,10 +218,15 @@ export class GameClient {
           if(!/^[A-Z0-9]{4}$/.test(code))throw new Error('Expected a four-character room code');
           await this.request({t:'room.join',code});
           if(this.room?.content?.vanilla===false)throw new Error('Gameplay plugin content sets are not supported by this client version');
-          if(this.room?.version)throw new Error('Historical-version rooms are not supported by this client; use the default version');
+          if(this.room?.version)throw new Error('Only act2autochess (V2.2) rooms are supported');
           await this.request({t:'room.ready',ready:true});
         } else {
-          await this.request({t:'room.create',mode:'solo',difficulty:payload.difficulty||'ABYSS'});
+          // The unversioned vanilla manifest is V2.2, even if the lobby defaults to V3.
+          const versions=this.welcome?.versions;
+          if(versions&&!versions.some(v=>v.id===SOLO_VERSION))throw new Error('This site does not offer act2autochess (V2.2)');
+          await this.request({t:'room.create',mode:'solo',difficulty:payload.difficulty||'ABYSS',
+            ...(versions?{version:SOLO_VERSION}:{})});
+          if(this.room?.version||this.room?.content?.vanilla===false)throw new Error('Expected a vanilla act2autochess (V2.2) room');
           await this.request({t:'room.start'});
         }
         await this.settle(signal,undefined,true);return await this.view();

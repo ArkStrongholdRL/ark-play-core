@@ -72,3 +72,15 @@ test('combat tool reads only locally after settlement, does not connect, mutate 
     await assert.rejects(tool.execute(tool.schema.parse({}),controller.signal),/cancel read/);assert.equal(c.uncertain,false,'canceling a statistics read cannot make gameplay actions uncertain');
   }finally{await runtime.close();}
 });
+
+test('first dispatch can have elapsed time; resume and authority handover mark a reconstruction',()=>{
+  const h=new CombatHistory();
+  const message={battleId:'new',elapsed:0.006};
+  h.record(entry('new',1,battle([]),{reconstructed:h.isReconstruction(message)}));
+  assert.equal(h.records.get('new').complete,true);
+  assert.equal(h.isReconstruction({battleId:'resumed',elapsed:0},true),true);
+  h.record(entry('boss',2,null),'not_locally_simulated');
+  assert.equal(h.isReconstruction({battleId:'boss',elapsed:0}),true);
+  h.clear();
+  assert.equal(h.isReconstruction(message),false);
+});

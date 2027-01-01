@@ -90,7 +90,7 @@ parentPort.on('message',async q=>{
       const battle=spec.createBattleFromSpec(m.spec,ds,{recordEvents:false,logger:{warn(){},error(){},info(){}}});
       spec.attachLpMeter(battle);
       const e={id:m.battleId,fieldId:m.fieldId,kind:m.kind,round:m.spec.round,battle,authoritative:true,ended:false,reported:false,
-        reconstructed:(m.elapsed||0)>0,started:Date.now(),elapsed:m.elapsed||0,speed:m.speed||2,lastReport:Date.now()};
+        reconstructed:combat.isReconstruction(m,q.resumed),started:Date.now(),elapsed:m.elapsed||0,speed:m.speed||2,lastReport:Date.now()};
       battles.set(e.id,e);pump(e);return;
     }
   }catch(error) {

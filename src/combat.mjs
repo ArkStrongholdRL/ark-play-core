@@ -29,6 +29,9 @@ export function readCombat(battle) {
 export class CombatHistory {
   constructor(limit=64,rowLimit=256){this.limit=limit;this.rowLimit=rowLimit;this.records=new Map();this.evicted=0;}
   clear(){this.records.clear();this.evicted=0;}
+  // A partner taking authority has already seen this field as a replica.
+  // Even the first dispatch can have a nonzero server clock.
+  isReconstruction(message,resumed=false){return resumed||this.records.has(message.battleId);}
   record(entry,reason='local_finished') {
     const old=this.records.get(entry.id);
     // Duplicate start/end frames never add a second copy of a battle.

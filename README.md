@@ -21,8 +21,11 @@ await runtime.close();
 
 Hosts bundle src/site-worker.mjs and src/site-loader.mjs into the same output
 folder. Supported sites use app 0.3.0 through 0.3.3, 0.4.1 or 0.4.2 with vanilla
-protocol v1 and the default official game version. Historical versions and gameplay
-plugin rooms are unsupported.
+protocol v1. This client plays **第二期下半 (V2.2, `act2autochess`)** only.
+On multi-season servers, solo creation explicitly selects V2.2 even when the
+lobby defaults to V3. Older sites receive an unversioned create request.
+For multiplayer, choose a vanilla V2.2 room. V1, V2.1, V3 (including its
+season-specific decisions) and gameplay plugin rooms are unsupported.
 
 ## Player decisions on 0.4.2
 

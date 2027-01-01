@@ -19,9 +19,15 @@ test('configured room, per-call override and solo routes use native lobby intent
     sent.length=0;await start.execute(start.schema.parse({}));assert.equal(sent[0].code,'ZZ99');
     sent.length=0;await start.execute(start.schema.parse({roomCode:''}));
     assert.deepEqual(sent,[{t:'room.create',mode:'solo',difficulty:'ABYSS'},{t:'room.start'}]);
+    r.client.welcome={versions:[{id:'act3autochess@V3_1_1',default:true},{id:'act2autochess'}]};
+    sent.length=0;await start.execute(start.schema.parse({roomCode:''}));
+    assert.deepEqual(sent,[{t:'room.create',mode:'solo',difficulty:'ABYSS',version:'act2autochess'},{t:'room.start'}]);
+    r.client.welcome.versions.pop();sent.length=0;
+    await assert.rejects(start.execute(start.schema.parse({roomCode:''})),/does not offer act2autochess/);
+    assert.deepEqual(sent,[]);
     assert.equal(start.schema.safeParse({roomCode:'!'}).success,false);
     sent.length=0;r.client.request=async message=>{sent.push(message);if(message.t==='room.join')r.client.room={version:'act1autochess'};};
-    await assert.rejects(start.execute(start.schema.parse({roomCode:'AB12'})),/Historical-version rooms/);
+    await assert.rejects(start.execute(start.schema.parse({roomCode:'AB12'})),/Only act2autochess/);
     assert.deepEqual(sent,[{t:'room.join',code:'AB12'}],'unsupported historical rooms are never readied');
     r.client.room=null;
     sent.length=0;r.client.request=async message=>{sent.push(message);throw new Error('ROOM_NOT_FOUND');};
